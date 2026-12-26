@@ -164,6 +164,8 @@ export interface RecordingMetadata {
   recordedAt: string | null;
   mimeType: string | null;
   objectUrl: string | null;
+  /** In-memory audio Blob ready for backend upload (e.g., Whisper). Not persisted to localStorage. */
+  audioBlob?: Blob | null;
 }
 
 export interface ClaimDraftState {

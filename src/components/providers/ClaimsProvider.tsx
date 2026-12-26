@@ -104,6 +104,7 @@ export function ClaimsProvider({ children }: { children: ReactNode }) {
               recording: {
                 ...parsed.recording,
                 objectUrl: null,
+                audioBlob: null,
               },
             });
           }
@@ -136,6 +137,7 @@ export function ClaimsProvider({ children }: { children: ReactNode }) {
         recording: {
           ...draft.recording,
           objectUrl: null,
+          audioBlob: null,
         },
       };
       window.localStorage.setItem(
