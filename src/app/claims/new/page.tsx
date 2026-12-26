@@ -10,9 +10,9 @@ import {
   Mic,
   ShieldCheck,
 } from "lucide-react";
-import { AppShell } from "@/components/layout/AppShell";
-import { useClaims } from "@/components/providers/ClaimsProvider";
-import { StepProgress } from "@/components/ui/StepProgress";
+import { AppShell } from "@/components/AppShell";
+import { useClaims } from "@/components/ClaimsProvider";
+import { StepProgress } from "@/components/SharedUI";
 import { MOCK_POLICIES } from "@/lib/mock-data";
 
 const HOW_IT_WORKS = [

@@ -12,8 +12,8 @@ import {
   LayoutDashboard,
   ShieldCheck,
 } from "lucide-react";
-import { AppShell } from "@/components/layout/AppShell";
-import { useClaims } from "@/components/providers/ClaimsProvider";
+import { AppShell } from "@/components/AppShell";
+import { useClaims } from "@/components/ClaimsProvider";
 import { formatTodayDisplay } from "@/lib/mock-data";
 
 function SuccessContent() {

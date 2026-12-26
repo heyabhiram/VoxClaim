@@ -7,10 +7,10 @@ import {
   Circle,
   ShieldCheck,
 } from "lucide-react";
-import { AppShell } from "@/components/layout/AppShell";
-import { useClaims } from "@/components/providers/ClaimsProvider";
-import { StepProgress } from "@/components/ui/StepProgress";
-import { VoiceChatRecorder } from "@/components/voice/VoiceChatRecorder";
+import { AppShell } from "@/components/AppShell";
+import { useClaims } from "@/components/ClaimsProvider";
+import { StepProgress } from "@/components/SharedUI";
+import { VoiceChat } from "@/components/VoiceChat";
 import { CLARIFICATION_QUESTIONS } from "@/lib/mock-data";
 
 export default function VoiceRecordPage() {
@@ -54,7 +54,7 @@ export default function VoiceRecordPage() {
 
         {/* Main Chat + Live Intake Summary */}
         <div className="grid gap-6 lg:grid-cols-[1fr_300px]">
-          <VoiceChatRecorder
+          <VoiceChat
             policyRegistrationNumber={selectedPolicy.registrationNumber}
             onInitialRecordingSubmit={setRecording}
             onClarificationAnswer={saveClarificationAnswer}

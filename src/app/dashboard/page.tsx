@@ -12,11 +12,10 @@ import {
   Mic,
   ShieldCheck,
 } from "lucide-react";
-import { AppShell } from "@/components/layout/AppShell";
-import { useClaims } from "@/components/providers/ClaimsProvider";
-import { ClaimDetailsDrawer } from "@/components/claims/ClaimDetailsDrawer";
-import { ClaimStatusBadge } from "@/components/ui/ClaimStatusBadge";
-import { StatCard } from "@/components/ui/StatCard";
+import { AppShell } from "@/components/AppShell";
+import { useClaims } from "@/components/ClaimsProvider";
+import { ClaimDetailsDrawer } from "@/components/ClaimDetailsDrawer";
+import { ClaimStatusBadge, StatCard } from "@/components/SharedUI";
 import { POLICYHOLDER } from "@/lib/mock-data";
 import type { ClaimRecord } from "@/lib/types";
 

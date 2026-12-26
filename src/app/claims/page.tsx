@@ -4,10 +4,10 @@ import Link from "next/link";
 import { Suspense, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { Eye, Mic, Search, SlidersHorizontal } from "lucide-react";
-import { AppShell } from "@/components/layout/AppShell";
-import { useClaims } from "@/components/providers/ClaimsProvider";
-import { ClaimDetailsDrawer } from "@/components/claims/ClaimDetailsDrawer";
-import { ClaimStatusBadge } from "@/components/ui/ClaimStatusBadge";
+import { AppShell } from "@/components/AppShell";
+import { useClaims } from "@/components/ClaimsProvider";
+import { ClaimDetailsDrawer } from "@/components/ClaimDetailsDrawer";
+import { ClaimStatusBadge } from "@/components/SharedUI";
 import type { ClaimStatus } from "@/lib/types";
 
 const STATUS_FILTERS: Array<"All" | ClaimStatus> = [

@@ -3,8 +3,8 @@
 import Link from "next/link";
 import { useMemo } from "react";
 import { FileText, FolderOpen, Mic, Shield } from "lucide-react";
-import { AppShell } from "@/components/layout/AppShell";
-import { useClaims } from "@/components/providers/ClaimsProvider";
+import { AppShell } from "@/components/AppShell";
+import { useClaims } from "@/components/ClaimsProvider";
 
 export default function DocumentsPage() {
   const { claims } = useClaims();

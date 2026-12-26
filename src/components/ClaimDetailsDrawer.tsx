@@ -14,15 +14,16 @@ import {
   X,
 } from "lucide-react";
 import type { ClaimRecord } from "@/lib/types";
-import { useClaims } from "@/components/providers/ClaimsProvider";
-import { ClaimStatusBadge } from "@/components/ui/ClaimStatusBadge";
+import { useClaims } from "@/components/ClaimsProvider";
+import { ClaimStatusBadge } from "@/components/SharedUI";
 
-export interface ClaimDetailsDrawerProps {
+export function ClaimDetailsDrawer({
+  claim,
+  onClose,
+}: {
   claim: ClaimRecord | null;
   onClose: () => void;
-}
-
-export function ClaimDetailsDrawer({ claim, onClose }: ClaimDetailsDrawerProps) {
+}) {
   const router = useRouter();
   const { resumeDraftClaim } = useClaims();
 
@@ -53,10 +54,7 @@ export function ClaimDetailsDrawer({ claim, onClose }: ClaimDetailsDrawerProps) 
             <p className="text-xs font-medium uppercase tracking-[0.08em] text-ink-muted">
               Claim Details
             </p>
-            <h2
-              id="claim-drawer-title"
-              className="mt-1 font-mono text-xl font-semibold text-navy"
-            >
+            <h2 id="claim-drawer-title" className="mt-1 font-mono text-xl font-semibold text-navy">
               {claim.id}
             </h2>
             <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -76,7 +74,7 @@ export function ClaimDetailsDrawer({ claim, onClose }: ClaimDetailsDrawerProps) 
           </button>
         </div>
 
-        {/* Scrollable body */}
+        {/* Scrollable details */}
         <div className="flex-1 space-y-5 overflow-y-auto px-6 py-5">
           {claim.status === "Additional Information Required" && (
             <div className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-sm text-amber-900">
@@ -91,11 +89,10 @@ export function ClaimDetailsDrawer({ claim, onClose }: ClaimDetailsDrawerProps) 
             </div>
           )}
 
-          {/* Vehicle & Policy */}
           <div className="rounded-xl border border-line bg-canvas p-4">
             <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.06em] text-ink-muted">
               <Car className="h-3.5 w-3.5 text-primary" />
-              Vehicle & Policy
+              Vehicle &amp; Policy
             </div>
             <div className="mt-3 grid grid-cols-2 gap-3 text-sm">
               <div>
@@ -104,15 +101,11 @@ export function ClaimDetailsDrawer({ claim, onClose }: ClaimDetailsDrawerProps) 
               </div>
               <div>
                 <p className="text-xs text-ink-muted">Registration</p>
-                <p className="font-mono font-medium text-navy">
-                  {claim.registrationNumber}
-                </p>
+                <p className="font-mono font-medium text-navy">{claim.registrationNumber}</p>
               </div>
               <div>
                 <p className="text-xs text-ink-muted">Policy Number</p>
-                <p className="font-mono text-xs font-medium text-navy">
-                  {claim.policyNumber}
-                </p>
+                <p className="font-mono text-xs font-medium text-navy">{claim.policyNumber}</p>
               </div>
               <div>
                 <p className="text-xs text-ink-muted">Claim Type</p>
@@ -121,7 +114,6 @@ export function ClaimDetailsDrawer({ claim, onClose }: ClaimDetailsDrawerProps) 
             </div>
           </div>
 
-          {/* Incident Info */}
           <div className="space-y-3 rounded-xl border border-line bg-card p-4">
             <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.06em] text-ink-muted">
               <MapPin className="h-3.5 w-3.5 text-primary" />
@@ -149,18 +141,15 @@ export function ClaimDetailsDrawer({ claim, onClose }: ClaimDetailsDrawerProps) 
             </div>
           </div>
 
-          {/* Damage & Assessment */}
           <div className="space-y-3 rounded-xl border border-line bg-card p-4">
             <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.06em] text-ink-muted">
               <Wrench className="h-3.5 w-3.5 text-primary" />
-              Damage & Liability
+              Damage &amp; Liability
             </div>
             <div className="grid grid-cols-2 gap-3 text-sm">
               <div>
                 <p className="text-xs text-ink-muted">Damaged Parts</p>
-                <p className="font-medium text-navy">
-                  {claim.damagedParts || "Pending"}
-                </p>
+                <p className="font-medium text-navy">{claim.damagedParts || "Pending"}</p>
               </div>
               <div>
                 <p className="text-xs text-ink-muted">Estimated Loss</p>
@@ -176,9 +165,7 @@ export function ClaimDetailsDrawer({ claim, onClose }: ClaimDetailsDrawerProps) 
               </div>
               <div>
                 <p className="text-xs text-ink-muted">Third-Party Involved</p>
-                <p className="font-medium text-navy">
-                  {claim.thirdPartyInvolved}
-                </p>
+                <p className="font-medium text-navy">{claim.thirdPartyInvolved}</p>
               </div>
               <div>
                 <p className="text-xs text-ink-muted">Police Report</p>
@@ -190,18 +177,13 @@ export function ClaimDetailsDrawer({ claim, onClose }: ClaimDetailsDrawerProps) 
             </div>
           </div>
 
-          {/* Documents */}
           <div className="rounded-xl border border-line bg-card p-4">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.06em] text-ink-muted">
-                <Paperclip className="h-3.5 w-3.5 text-primary" />
-                Supporting Documents ({claim.documents.length})
-              </div>
+            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.06em] text-ink-muted">
+              <Paperclip className="h-3.5 w-3.5 text-primary" />
+              Supporting Documents ({claim.documents.length})
             </div>
             {claim.documents.length === 0 ? (
-              <p className="mt-2.5 text-xs text-ink-muted">
-                No documents attached yet.
-              </p>
+              <p className="mt-2.5 text-xs text-ink-muted">No documents attached yet.</p>
             ) : (
               <ul className="mt-3 space-y-2">
                 {claim.documents.map((doc) => (
@@ -211,20 +193,15 @@ export function ClaimDetailsDrawer({ claim, onClose }: ClaimDetailsDrawerProps) 
                   >
                     <div className="flex min-w-0 items-center gap-2">
                       <FileText className="h-4 w-4 shrink-0 text-primary" />
-                      <span className="truncate font-medium text-navy">
-                        {doc.fileName}
-                      </span>
+                      <span className="truncate font-medium text-navy">{doc.fileName}</span>
                     </div>
-                    <span className="ml-2 shrink-0 text-ink-muted">
-                      {doc.fileSize}
-                    </span>
+                    <span className="ml-2 shrink-0 text-ink-muted">{doc.fileSize}</span>
                   </li>
                 ))}
               </ul>
             )}
           </div>
 
-          {/* Timeline note */}
           <div className="flex items-center gap-2 text-xs text-ink-muted">
             <Shield className="h-3.5 w-3.5 text-primary" />
             <span>
@@ -234,7 +211,7 @@ export function ClaimDetailsDrawer({ claim, onClose }: ClaimDetailsDrawerProps) 
           </div>
         </div>
 
-        {/* Footer actions */}
+        {/* Footer */}
         <div className="flex items-center justify-end gap-2.5 border-t border-line bg-canvas px-6 py-4">
           <button
             type="button"

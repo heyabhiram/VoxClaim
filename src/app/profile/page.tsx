@@ -1,7 +1,7 @@
 "use client";
 
 import { Car, Mail, MapPin, Phone, ShieldCheck, User } from "lucide-react";
-import { AppShell } from "@/components/layout/AppShell";
+import { AppShell } from "@/components/AppShell";
 import { MOCK_POLICIES, POLICYHOLDER } from "@/lib/mock-data";
 
 export default function ProfilePage() {

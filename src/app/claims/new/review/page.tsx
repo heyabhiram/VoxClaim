@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   AlertCircle,
@@ -11,22 +11,31 @@ import {
   Paperclip,
   Save,
   ShieldAlert,
+  Trash2,
+  UploadCloud,
   User,
   Wrench,
+  type LucideIcon,
 } from "lucide-react";
-import { AppShell } from "@/components/layout/AppShell";
-import { useClaims } from "@/components/providers/ClaimsProvider";
-import { ClaimFormSection } from "@/components/claims/ClaimFormSection";
-import { FileUpload } from "@/components/claims/FileUpload";
-import { CompletionIndicator } from "@/components/ui/CompletionIndicator";
-import { ProvenanceBadge } from "@/components/ui/ProvenanceBadge";
-import { StepProgress } from "@/components/ui/StepProgress";
+import { AppShell } from "@/components/AppShell";
+import { useClaims } from "@/components/ClaimsProvider";
+import {
+  CompletionIndicator,
+  ProvenanceBadge,
+  StepProgress,
+} from "@/components/SharedUI";
 import {
   DOCUMENT_CATEGORIES,
   MANDATORY_REVIEW_FIELDS,
   calculateCompleteness,
+  formatFileSize,
+  formatTodayDisplay,
 } from "@/lib/mock-data";
-import type { DraftClaimFormData, FieldProvenance } from "@/lib/types";
+import type {
+  DocumentUploadItem,
+  DraftClaimFormData,
+  FieldProvenance,
+} from "@/lib/types";
 
 const INCIDENT_CATEGORIES = [
   "Vehicle Collision",
@@ -39,30 +48,73 @@ const INCIDENT_CATEGORIES = [
   "Other",
 ];
 
+function FormSection({
+  letter,
+  title,
+  description,
+  icon: Icon,
+  missingCount,
+  children,
+}: {
+  letter: string;
+  title: string;
+  description: string;
+  icon: LucideIcon;
+  missingCount: number;
+  children: React.ReactNode;
+}) {
+  return (
+    <section className="rounded-2xl border border-line bg-card shadow-card">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-4 sm:px-6">
+        <div className="flex items-center gap-3">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-navy text-xs font-semibold text-white">
+            {letter}
+          </div>
+          <div>
+            <div className="flex items-center gap-2">
+              <Icon className="h-4 w-4 text-primary" />
+              <h2 className="text-[15px] font-semibold text-navy">{title}</h2>
+            </div>
+            <p className="text-xs text-ink-muted">{description}</p>
+          </div>
+        </div>
+
+        {missingCount > 0 ? (
+          <span className="inline-flex items-center rounded-full border border-red-200 bg-red-50 px-2.5 py-1 text-xs font-medium text-red-700">
+            {missingCount} required {missingCount === 1 ? "field" : "fields"} missing
+          </span>
+        ) : (
+          <span className="inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-700">
+            Complete
+          </span>
+        )}
+      </div>
+      <div className="p-5 sm:p-6">{children}</div>
+    </section>
+  );
+}
+
 function FieldWrapper({
   id,
   label,
   required,
   provenance,
   error,
-  children,
   fullWidth = false,
+  children,
 }: {
   id: string;
   label: string;
   required?: boolean;
   provenance?: FieldProvenance;
   error?: string;
-  children: React.ReactNode;
   fullWidth?: boolean;
+  children: React.ReactNode;
 }) {
   return (
     <div className={fullWidth ? "sm:col-span-2" : undefined}>
       <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
-        <label
-          htmlFor={id}
-          className="text-xs font-semibold text-navy"
-        >
+        <label htmlFor={id} className="text-xs font-semibold text-navy">
           {label}
           {required && <span className="ml-0.5 text-red-600">*</span>}
         </label>
@@ -74,6 +126,108 @@ function FieldWrapper({
           <AlertCircle className="h-3.5 w-3.5 shrink-0" />
           {error}
         </p>
+      )}
+    </div>
+  );
+}
+
+function DocumentRow({
+  category,
+  label,
+  description,
+  required,
+  accept,
+  files,
+  onAddFile,
+  onRemoveFile,
+}: {
+  category: DocumentUploadItem["category"];
+  label: string;
+  description: string;
+  required: boolean;
+  accept: string;
+  files: DocumentUploadItem[];
+  onAddFile: (doc: DocumentUploadItem) => void;
+  onRemoveFile: (docId: string) => void;
+}) {
+  const inputRef = useRef<HTMLInputElement | null>(null);
+
+  return (
+    <div className="rounded-xl border border-line bg-canvas p-4">
+      <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="text-sm font-semibold text-navy">{label}</p>
+            <span
+              className={`rounded-full px-2 py-0.5 text-[10.5px] font-medium ${
+                required
+                  ? "border border-primary-border bg-primary-soft text-primary"
+                  : "border border-slate-200 bg-slate-100 text-slate-600"
+              }`}
+            >
+              {required ? "Recommended" : "Optional"}
+            </span>
+          </div>
+          <p className="mt-0.5 text-xs text-ink-muted">{description}</p>
+        </div>
+
+        <div className="shrink-0">
+          <input
+            ref={inputRef}
+            type="file"
+            accept={accept}
+            multiple={category === "accident_photos"}
+            onChange={(e) => {
+              const selected = e.target.files;
+              if (!selected) return;
+              Array.from(selected).forEach((file) =>
+                onAddFile({
+                  id: `doc-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+                  category,
+                  fileName: file.name,
+                  fileSize: formatFileSize(file.size),
+                  uploadedAt: formatTodayDisplay(),
+                })
+              );
+              e.target.value = "";
+            }}
+            className="hidden"
+            aria-label={`Upload ${label}`}
+          />
+          <button
+            type="button"
+            onClick={() => inputRef.current?.click()}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-primary-border bg-card px-3.5 py-2 text-xs font-semibold text-primary transition hover:bg-primary-soft"
+          >
+            <UploadCloud className="h-4 w-4" />
+            Choose File
+          </button>
+        </div>
+      </div>
+
+      {files.length > 0 && (
+        <ul className="mt-3 space-y-2 border-t border-line pt-3">
+          {files.map((file) => (
+            <li
+              key={file.id}
+              className="flex items-center justify-between gap-3 rounded-lg border border-line bg-card px-3 py-2 text-xs"
+            >
+              <div className="flex min-w-0 items-center gap-2">
+                <FileText className="h-4 w-4 shrink-0 text-primary" />
+                <span className="truncate font-medium text-navy">{file.fileName}</span>
+                <span className="shrink-0 text-ink-muted">({file.fileSize})</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => onRemoveFile(file.id)}
+                className="rounded-md p-1 text-ink-muted transition hover:bg-red-50 hover:text-red-600"
+                aria-label={`Remove ${file.fileName}`}
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
+            </li>
+          ))}
+        </ul>
       )}
     </div>
   );
@@ -106,46 +260,15 @@ export default function ClaimReviewPage() {
   const missingMap = useMemo(() => {
     const map: Partial<Record<keyof DraftClaimFormData, string>> = {};
     for (const f of MANDATORY_REVIEW_FIELDS) {
-      if (form[f.key].trim().length === 0) {
-        map[f.key] = `${f.label} is required`;
-      }
+      if (form[f.key].trim().length === 0) map[f.key] = `${f.label} is required`;
     }
     return map;
   }, [form]);
 
-  const missingCountFor = (keys: Array<keyof DraftClaimFormData>) =>
+  const countMissing = (keys: Array<keyof DraftClaimFormData>) =>
     keys.filter((k) => Boolean(missingMap[k])).length;
 
-  const sectionAMissing = missingCountFor([
-    "fullName",
-    "policyNumber",
-    "contactNumber",
-    "email",
-  ]);
-  const sectionBMissing = missingCountFor([
-    "incidentDate",
-    "incidentTime",
-    "location",
-    "claimType",
-    "incidentDescription",
-  ]);
-  const sectionCMissing = missingCountFor([
-    "registrationNumber",
-    "vehicleMake",
-    "vehicleModel",
-  ]);
-  const sectionDMissing = missingCountFor([
-    "damagedParts",
-    "estimatedLoss",
-    "isDrivable",
-  ]);
-  const sectionEMissing = missingCountFor([
-    "anotherVehicleInvolved",
-    "injuriesReported",
-    "policeReportFiled",
-  ]);
-
-  const totalMissingFields = Object.keys(missingMap).length;
+  const totalMissing = Object.keys(missingMap).length;
 
   const inputClass = (fieldKey: keyof DraftClaimFormData) => {
     const hasError = attemptedSubmit && Boolean(missingMap[fieldKey]);
@@ -171,12 +294,10 @@ export default function ClaimReviewPage() {
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setAttemptedSubmit(true);
-
-    if (totalMissingFields > 0 || !draft.declarationAccepted) {
+    if (totalMissing > 0 || !draft.declarationAccepted) {
       window.scrollTo({ top: 0, behavior: "smooth" });
       return;
     }
-
     setIsSubmitting(true);
     const submitted = submitDraftClaim();
     window.setTimeout(() => {
@@ -194,10 +315,9 @@ export default function ClaimReviewPage() {
       maxWidthClass="max-w-5xl"
     >
       <form onSubmit={handleSubmit} noValidate className="space-y-6">
-        {/* Heading */}
         <div>
           <p className="text-xs font-semibold uppercase tracking-[0.1em] text-primary">
-            Step 3 of 3 · Final Review & Documents
+            Step 3 of 3 · Final Review &amp; Documents
           </p>
           <h1 className="mt-1.5 text-2xl font-semibold tracking-tight text-navy sm:text-3xl">
             Review your claim
@@ -208,18 +328,17 @@ export default function ClaimReviewPage() {
           </p>
         </div>
 
-        {/* Completeness & Provenance Legend Bar */}
         <div className="rounded-2xl border border-line bg-card p-5 shadow-card">
           <CompletionIndicator
             percentage={completeness}
             label="Claim Form Completeness"
             subtitle={
-              totalMissingFields === 0
+              totalMissing === 0
                 ? draft.declarationAccepted
                   ? "All required details are complete and ready to submit."
                   : "All required fields filled — accept the declaration below to submit."
-                : `${totalMissingFields} mandatory ${
-                    totalMissingFields === 1 ? "field still needs" : "fields still need"
+                : `${totalMissing} mandatory ${
+                    totalMissing === 1 ? "field still needs" : "fields still need"
                   } your attention.`
             }
           />
@@ -231,33 +350,30 @@ export default function ClaimReviewPage() {
           </div>
         </div>
 
-        {/* Validation summary alert */}
-        {attemptedSubmit &&
-          (totalMissingFields > 0 || !draft.declarationAccepted) && (
-            <div
-              role="alert"
-              className="flex items-start gap-3 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-900"
-            >
-              <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-red-600" />
-              <div>
-                <p className="font-semibold">
-                  Please complete all required items before submitting
-                </p>
-                <p className="mt-0.5 text-xs text-red-800">
-                  {totalMissingFields > 0
-                    ? `${totalMissingFields} mandatory ${
-                        totalMissingFields === 1 ? "field is" : "fields are"
-                      } missing (highlighted in red below). `
-                    : ""}
-                  {!draft.declarationAccepted
-                    ? "Please confirm the declaration checkbox at the bottom of the form."
-                    : ""}
-                </p>
-              </div>
+        {attemptedSubmit && (totalMissing > 0 || !draft.declarationAccepted) && (
+          <div
+            role="alert"
+            className="flex items-start gap-3 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-900"
+          >
+            <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-red-600" />
+            <div>
+              <p className="font-semibold">
+                Please complete all required items before submitting
+              </p>
+              <p className="mt-0.5 text-xs text-red-800">
+                {totalMissing > 0
+                  ? `${totalMissing} mandatory ${
+                      totalMissing === 1 ? "field is" : "fields are"
+                    } missing (highlighted in red below). `
+                  : ""}
+                {!draft.declarationAccepted
+                  ? "Please confirm the declaration checkbox at the bottom of the form."
+                  : ""}
+              </p>
             </div>
-          )}
+          </div>
+        )}
 
-        {/* Saved draft toast */}
         {draftToast && (
           <div className="flex items-center gap-2.5 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800">
             <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
@@ -265,333 +381,103 @@ export default function ClaimReviewPage() {
           </div>
         )}
 
-        {/* Section A: Policyholder Details */}
-        <ClaimFormSection
+        {/* Section A */}
+        <FormSection
           letter="A"
           title="Policyholder Details"
           description="Contact details linked to your motor insurance policy"
           icon={User}
-          missingCount={sectionAMissing}
+          missingCount={countMissing(["fullName", "policyNumber", "contactNumber", "email"])}
         >
           <div className="grid gap-4 sm:grid-cols-2">
-            <FieldWrapper
-              id="fullName"
-              label="Full Name"
-              required
-              provenance={prov.fullName}
-              error={attemptedSubmit ? missingMap.fullName : undefined}
-            >
-              <input
-                id="fullName"
-                type="text"
-                value={form.fullName}
-                onChange={(e) => updateFormField("fullName", e.target.value)}
-                className={inputClass("fullName")}
-              />
+            <FieldWrapper id="fullName" label="Full Name" required provenance={prov.fullName} error={attemptedSubmit ? missingMap.fullName : undefined}>
+              <input id="fullName" type="text" value={form.fullName} onChange={(e) => updateFormField("fullName", e.target.value)} className={inputClass("fullName")} />
             </FieldWrapper>
-
-            <FieldWrapper
-              id="policyNumber"
-              label="Policy Number"
-              required
-              provenance={prov.policyNumber}
-              error={attemptedSubmit ? missingMap.policyNumber : undefined}
-            >
-              <input
-                id="policyNumber"
-                type="text"
-                value={form.policyNumber}
-                onChange={(e) => updateFormField("policyNumber", e.target.value)}
-                className={`${inputClass("policyNumber")} font-mono`}
-              />
+            <FieldWrapper id="policyNumber" label="Policy Number" required provenance={prov.policyNumber} error={attemptedSubmit ? missingMap.policyNumber : undefined}>
+              <input id="policyNumber" type="text" value={form.policyNumber} onChange={(e) => updateFormField("policyNumber", e.target.value)} className={`${inputClass("policyNumber")} font-mono`} />
             </FieldWrapper>
-
-            <FieldWrapper
-              id="contactNumber"
-              label="Contact Number"
-              required
-              provenance={prov.contactNumber}
-              error={attemptedSubmit ? missingMap.contactNumber : undefined}
-            >
-              <input
-                id="contactNumber"
-                type="tel"
-                value={form.contactNumber}
-                onChange={(e) =>
-                  updateFormField("contactNumber", e.target.value)
-                }
-                className={inputClass("contactNumber")}
-              />
+            <FieldWrapper id="contactNumber" label="Contact Number" required provenance={prov.contactNumber} error={attemptedSubmit ? missingMap.contactNumber : undefined}>
+              <input id="contactNumber" type="tel" value={form.contactNumber} onChange={(e) => updateFormField("contactNumber", e.target.value)} className={inputClass("contactNumber")} />
             </FieldWrapper>
-
-            <FieldWrapper
-              id="email"
-              label="Email Address"
-              required
-              provenance={prov.email}
-              error={attemptedSubmit ? missingMap.email : undefined}
-            >
-              <input
-                id="email"
-                type="email"
-                value={form.email}
-                onChange={(e) => updateFormField("email", e.target.value)}
-                className={inputClass("email")}
-              />
+            <FieldWrapper id="email" label="Email Address" required provenance={prov.email} error={attemptedSubmit ? missingMap.email : undefined}>
+              <input id="email" type="email" value={form.email} onChange={(e) => updateFormField("email", e.target.value)} className={inputClass("email")} />
             </FieldWrapper>
           </div>
-        </ClaimFormSection>
+        </FormSection>
 
-        {/* Section B: Incident Details */}
-        <ClaimFormSection
+        {/* Section B */}
+        <FormSection
           letter="B"
           title="Incident Details"
           description="When, where, and how the incident occurred"
           icon={FileText}
-          missingCount={sectionBMissing}
+          missingCount={countMissing(["incidentDate", "incidentTime", "location", "claimType", "incidentDescription"])}
         >
           <div className="grid gap-4 sm:grid-cols-2">
-            <FieldWrapper
-              id="incidentDate"
-              label="Incident Date"
-              required
-              provenance={prov.incidentDate}
-              error={attemptedSubmit ? missingMap.incidentDate : undefined}
-            >
-              <input
-                id="incidentDate"
-                type="text"
-                value={form.incidentDate}
-                onChange={(e) =>
-                  updateFormField("incidentDate", e.target.value)
-                }
-                className={inputClass("incidentDate")}
-              />
+            <FieldWrapper id="incidentDate" label="Incident Date" required provenance={prov.incidentDate} error={attemptedSubmit ? missingMap.incidentDate : undefined}>
+              <input id="incidentDate" type="text" value={form.incidentDate} onChange={(e) => updateFormField("incidentDate", e.target.value)} className={inputClass("incidentDate")} />
             </FieldWrapper>
-
-            <FieldWrapper
-              id="incidentTime"
-              label="Incident Time"
-              required
-              provenance={prov.incidentTime}
-              error={attemptedSubmit ? missingMap.incidentTime : undefined}
-            >
-              <input
-                id="incidentTime"
-                type="text"
-                value={form.incidentTime}
-                onChange={(e) =>
-                  updateFormField("incidentTime", e.target.value)
-                }
-                className={inputClass("incidentTime")}
-              />
+            <FieldWrapper id="incidentTime" label="Incident Time" required provenance={prov.incidentTime} error={attemptedSubmit ? missingMap.incidentTime : undefined}>
+              <input id="incidentTime" type="text" value={form.incidentTime} onChange={(e) => updateFormField("incidentTime", e.target.value)} className={inputClass("incidentTime")} />
             </FieldWrapper>
-
-            <FieldWrapper
-              id="location"
-              label="Incident Location"
-              required
-              provenance={prov.location}
-              error={attemptedSubmit ? missingMap.location : undefined}
-            >
-              <input
-                id="location"
-                type="text"
-                value={form.location}
-                onChange={(e) => updateFormField("location", e.target.value)}
-                className={inputClass("location")}
-              />
+            <FieldWrapper id="location" label="Incident Location" required provenance={prov.location} error={attemptedSubmit ? missingMap.location : undefined}>
+              <input id="location" type="text" value={form.location} onChange={(e) => updateFormField("location", e.target.value)} className={inputClass("location")} />
             </FieldWrapper>
-
-            <FieldWrapper
-              id="claimType"
-              label="Incident Category"
-              required
-              provenance={prov.claimType}
-              error={attemptedSubmit ? missingMap.claimType : undefined}
-            >
-              <select
-                id="claimType"
-                value={form.claimType}
-                onChange={(e) => updateFormField("claimType", e.target.value)}
-                className={inputClass("claimType")}
-              >
+            <FieldWrapper id="claimType" label="Incident Category" required provenance={prov.claimType} error={attemptedSubmit ? missingMap.claimType : undefined}>
+              <select id="claimType" value={form.claimType} onChange={(e) => updateFormField("claimType", e.target.value)} className={inputClass("claimType")}>
                 <option value="">Select category…</option>
                 {INCIDENT_CATEGORIES.map((cat) => (
-                  <option key={cat} value={cat}>
-                    {cat}
-                  </option>
+                  <option key={cat} value={cat}>{cat}</option>
                 ))}
               </select>
             </FieldWrapper>
-
-            <FieldWrapper
-              id="incidentDescription"
-              label="Detailed Incident Description"
-              required
-              provenance={prov.incidentDescription}
-              error={
-                attemptedSubmit ? missingMap.incidentDescription : undefined
-              }
-              fullWidth
-            >
-              <textarea
-                id="incidentDescription"
-                rows={4}
-                value={form.incidentDescription}
-                onChange={(e) =>
-                  updateFormField("incidentDescription", e.target.value)
-                }
-                className={inputClass("incidentDescription")}
-              />
+            <FieldWrapper id="incidentDescription" label="Detailed Incident Description" required provenance={prov.incidentDescription} error={attemptedSubmit ? missingMap.incidentDescription : undefined} fullWidth>
+              <textarea id="incidentDescription" rows={4} value={form.incidentDescription} onChange={(e) => updateFormField("incidentDescription", e.target.value)} className={inputClass("incidentDescription")} />
             </FieldWrapper>
           </div>
-        </ClaimFormSection>
+        </FormSection>
 
-        {/* Section C: Vehicle Details */}
-        <ClaimFormSection
+        {/* Section C */}
+        <FormSection
           letter="C"
           title="Vehicle Details"
           description="Insured vehicle identification"
           icon={Car}
-          missingCount={sectionCMissing}
+          missingCount={countMissing(["registrationNumber", "vehicleMake", "vehicleModel"])}
         >
           <div className="grid gap-4 sm:grid-cols-3">
-            <FieldWrapper
-              id="registrationNumber"
-              label="Registration Number"
-              required
-              provenance={prov.registrationNumber}
-              error={
-                attemptedSubmit ? missingMap.registrationNumber : undefined
-              }
-            >
-              <input
-                id="registrationNumber"
-                type="text"
-                placeholder="KL 07 CX 4821"
-                value={form.registrationNumber}
-                onChange={(e) =>
-                  updateFormField(
-                    "registrationNumber",
-                    e.target.value.toUpperCase()
-                  )
-                }
-                className={`${inputClass("registrationNumber")} font-mono`}
-              />
+            <FieldWrapper id="registrationNumber" label="Registration Number" required provenance={prov.registrationNumber} error={attemptedSubmit ? missingMap.registrationNumber : undefined}>
+              <input id="registrationNumber" type="text" placeholder="KL 07 CX 4821" value={form.registrationNumber} onChange={(e) => updateFormField("registrationNumber", e.target.value.toUpperCase())} className={`${inputClass("registrationNumber")} font-mono`} />
             </FieldWrapper>
-
-            <FieldWrapper
-              id="vehicleMake"
-              label="Vehicle Make"
-              required
-              provenance={prov.vehicleMake}
-              error={attemptedSubmit ? missingMap.vehicleMake : undefined}
-            >
-              <input
-                id="vehicleMake"
-                type="text"
-                value={form.vehicleMake}
-                onChange={(e) => updateFormField("vehicleMake", e.target.value)}
-                className={inputClass("vehicleMake")}
-              />
+            <FieldWrapper id="vehicleMake" label="Vehicle Make" required provenance={prov.vehicleMake} error={attemptedSubmit ? missingMap.vehicleMake : undefined}>
+              <input id="vehicleMake" type="text" value={form.vehicleMake} onChange={(e) => updateFormField("vehicleMake", e.target.value)} className={inputClass("vehicleMake")} />
             </FieldWrapper>
-
-            <FieldWrapper
-              id="vehicleModel"
-              label="Vehicle Model"
-              required
-              provenance={prov.vehicleModel}
-              error={attemptedSubmit ? missingMap.vehicleModel : undefined}
-            >
-              <input
-                id="vehicleModel"
-                type="text"
-                value={form.vehicleModel}
-                onChange={(e) =>
-                  updateFormField("vehicleModel", e.target.value)
-                }
-                className={inputClass("vehicleModel")}
-              />
+            <FieldWrapper id="vehicleModel" label="Vehicle Model" required provenance={prov.vehicleModel} error={attemptedSubmit ? missingMap.vehicleModel : undefined}>
+              <input id="vehicleModel" type="text" value={form.vehicleModel} onChange={(e) => updateFormField("vehicleModel", e.target.value)} className={inputClass("vehicleModel")} />
             </FieldWrapper>
           </div>
-        </ClaimFormSection>
+        </FormSection>
 
-        {/* Section D: Damage Details */}
-        <ClaimFormSection
+        {/* Section D */}
+        <FormSection
           letter="D"
           title="Damage Details"
           description="Reported damage, approximate repair estimate, and drivability"
           icon={Wrench}
-          missingCount={sectionDMissing}
+          missingCount={countMissing(["damagedParts", "estimatedLoss", "isDrivable"])}
         >
           <div className="grid gap-4 sm:grid-cols-2">
-            <FieldWrapper
-              id="damagedParts"
-              label="Damaged Parts"
-              required
-              provenance={prov.damagedParts}
-              error={attemptedSubmit ? missingMap.damagedParts : undefined}
-            >
-              <input
-                id="damagedParts"
-                type="text"
-                value={form.damagedParts}
-                onChange={(e) =>
-                  updateFormField("damagedParts", e.target.value)
-                }
-                className={inputClass("damagedParts")}
-              />
+            <FieldWrapper id="damagedParts" label="Damaged Parts" required provenance={prov.damagedParts} error={attemptedSubmit ? missingMap.damagedParts : undefined}>
+              <input id="damagedParts" type="text" value={form.damagedParts} onChange={(e) => updateFormField("damagedParts", e.target.value)} className={inputClass("damagedParts")} />
             </FieldWrapper>
-
-            <FieldWrapper
-              id="estimatedLoss"
-              label="Estimated Repair Cost"
-              required
-              provenance={prov.estimatedLoss}
-              error={attemptedSubmit ? missingMap.estimatedLoss : undefined}
-            >
-              <input
-                id="estimatedLoss"
-                type="text"
-                value={form.estimatedLoss}
-                onChange={(e) =>
-                  updateFormField("estimatedLoss", e.target.value)
-                }
-                className={inputClass("estimatedLoss")}
-              />
+            <FieldWrapper id="estimatedLoss" label="Estimated Repair Cost" required provenance={prov.estimatedLoss} error={attemptedSubmit ? missingMap.estimatedLoss : undefined}>
+              <input id="estimatedLoss" type="text" value={form.estimatedLoss} onChange={(e) => updateFormField("estimatedLoss", e.target.value)} className={inputClass("estimatedLoss")} />
             </FieldWrapper>
-
-            <FieldWrapper
-              id="damageDescription"
-              label="Damage Description"
-              provenance={prov.damageDescription}
-              fullWidth
-            >
-              <textarea
-                id="damageDescription"
-                rows={3}
-                value={form.damageDescription}
-                onChange={(e) =>
-                  updateFormField("damageDescription", e.target.value)
-                }
-                className={inputClass("damageDescription")}
-              />
+            <FieldWrapper id="damageDescription" label="Damage Description" provenance={prov.damageDescription} fullWidth>
+              <textarea id="damageDescription" rows={3} value={form.damageDescription} onChange={(e) => updateFormField("damageDescription", e.target.value)} className={inputClass("damageDescription")} />
             </FieldWrapper>
-
-            <FieldWrapper
-              id="isDrivable"
-              label="Is the Vehicle Drivable?"
-              required
-              provenance={prov.isDrivable}
-              error={attemptedSubmit ? missingMap.isDrivable : undefined}
-            >
-              <select
-                id="isDrivable"
-                value={form.isDrivable}
-                onChange={(e) => updateFormField("isDrivable", e.target.value)}
-                className={inputClass("isDrivable")}
-              >
+            <FieldWrapper id="isDrivable" label="Is the Vehicle Drivable?" required provenance={prov.isDrivable} error={attemptedSubmit ? missingMap.isDrivable : undefined}>
+              <select id="isDrivable" value={form.isDrivable} onChange={(e) => updateFormField("isDrivable", e.target.value)} className={inputClass("isDrivable")}>
                 <option value="">Select an option…</option>
                 <option value="Yes">Yes</option>
                 <option value="No">No</option>
@@ -599,126 +485,52 @@ export default function ClaimReviewPage() {
               </select>
             </FieldWrapper>
           </div>
-        </ClaimFormSection>
+        </FormSection>
 
-        {/* Section E: Third-Party Information */}
-        <ClaimFormSection
+        {/* Section E */}
+        <FormSection
           letter="E"
           title="Third-Party Information"
           description="Other vehicles, injury disclosures, and police intimation"
           icon={ShieldAlert}
-          missingCount={sectionEMissing}
+          missingCount={countMissing(["anotherVehicleInvolved", "injuriesReported", "policeReportFiled"])}
         >
           <div className="grid gap-4 sm:grid-cols-2">
-            <FieldWrapper
-              id="anotherVehicleInvolved"
-              label="Was Another Vehicle Involved?"
-              required
-              provenance={prov.anotherVehicleInvolved}
-              error={
-                attemptedSubmit ? missingMap.anotherVehicleInvolved : undefined
-              }
-            >
-              <select
-                id="anotherVehicleInvolved"
-                value={form.anotherVehicleInvolved}
-                onChange={(e) =>
-                  updateFormField("anotherVehicleInvolved", e.target.value)
-                }
-                className={inputClass("anotherVehicleInvolved")}
-              >
+            <FieldWrapper id="anotherVehicleInvolved" label="Was Another Vehicle Involved?" required provenance={prov.anotherVehicleInvolved} error={attemptedSubmit ? missingMap.anotherVehicleInvolved : undefined}>
+              <select id="anotherVehicleInvolved" value={form.anotherVehicleInvolved} onChange={(e) => updateFormField("anotherVehicleInvolved", e.target.value)} className={inputClass("anotherVehicleInvolved")}>
                 <option value="">Select an option…</option>
                 <option value="Yes">Yes</option>
                 <option value="No">No</option>
                 <option value="Unsure">Unsure</option>
               </select>
             </FieldWrapper>
-
-            <FieldWrapper
-              id="injuriesReported"
-              label="Were There Any Injuries?"
-              required
-              provenance={prov.injuriesReported}
-              error={
-                attemptedSubmit ? missingMap.injuriesReported : undefined
-              }
-            >
-              <select
-                id="injuriesReported"
-                value={form.injuriesReported}
-                onChange={(e) =>
-                  updateFormField("injuriesReported", e.target.value)
-                }
-                className={inputClass("injuriesReported")}
-              >
+            <FieldWrapper id="injuriesReported" label="Were There Any Injuries?" required provenance={prov.injuriesReported} error={attemptedSubmit ? missingMap.injuriesReported : undefined}>
+              <select id="injuriesReported" value={form.injuriesReported} onChange={(e) => updateFormField("injuriesReported", e.target.value)} className={inputClass("injuriesReported")}>
                 <option value="">Select an option…</option>
                 <option value="No">No</option>
                 <option value="Yes">Yes</option>
                 <option value="Unsure">Unsure</option>
               </select>
             </FieldWrapper>
-
-            <FieldWrapper
-              id="thirdPartyDetails"
-              label="Third-Party Details (optional)"
-              provenance={prov.thirdPartyDetails}
-              fullWidth
-            >
-              <input
-                id="thirdPartyDetails"
-                type="text"
-                placeholder="Vehicle registration, make/colour, or driver contact if available"
-                value={form.thirdPartyDetails}
-                onChange={(e) =>
-                  updateFormField("thirdPartyDetails", e.target.value)
-                }
-                className={inputClass("thirdPartyDetails")}
-              />
+            <FieldWrapper id="thirdPartyDetails" label="Third-Party Details (optional)" provenance={prov.thirdPartyDetails} fullWidth>
+              <input id="thirdPartyDetails" type="text" placeholder="Vehicle registration, make/colour, or driver contact if available" value={form.thirdPartyDetails} onChange={(e) => updateFormField("thirdPartyDetails", e.target.value)} className={inputClass("thirdPartyDetails")} />
             </FieldWrapper>
-
-            <FieldWrapper
-              id="policeReportFiled"
-              label="Was a Police Report Filed?"
-              required
-              provenance={prov.policeReportFiled}
-              error={
-                attemptedSubmit ? missingMap.policeReportFiled : undefined
-              }
-            >
-              <select
-                id="policeReportFiled"
-                value={form.policeReportFiled}
-                onChange={(e) =>
-                  updateFormField("policeReportFiled", e.target.value)
-                }
-                className={inputClass("policeReportFiled")}
-              >
+            <FieldWrapper id="policeReportFiled" label="Was a Police Report Filed?" required provenance={prov.policeReportFiled} error={attemptedSubmit ? missingMap.policeReportFiled : undefined}>
+              <select id="policeReportFiled" value={form.policeReportFiled} onChange={(e) => updateFormField("policeReportFiled", e.target.value)} className={inputClass("policeReportFiled")}>
                 <option value="">Select an option…</option>
                 <option value="No">No</option>
                 <option value="Yes">Yes</option>
                 <option value="Pending">Pending</option>
               </select>
             </FieldWrapper>
-
-            <FieldWrapper
-              id="firNumber"
-              label="FIR / Report Number (if applicable)"
-              provenance={prov.firNumber}
-            >
-              <input
-                id="firNumber"
-                type="text"
-                placeholder="e.g., GD-2026-0412"
-                value={form.firNumber}
-                onChange={(e) => updateFormField("firNumber", e.target.value)}
-                className={`${inputClass("firNumber")} font-mono`}
-              />
+            <FieldWrapper id="firNumber" label="FIR / Report Number (if applicable)" provenance={prov.firNumber}>
+              <input id="firNumber" type="text" placeholder="e.g., GD-2026-0412" value={form.firNumber} onChange={(e) => updateFormField("firNumber", e.target.value)} className={`${inputClass("firNumber")} font-mono`} />
             </FieldWrapper>
           </div>
-        </ClaimFormSection>
+        </FormSection>
 
-        {/* Section F: Supporting Documents */}
-        <ClaimFormSection
+        {/* Section F */}
+        <FormSection
           letter="F"
           title="Supporting Documents"
           description="Attach available photos or documents (stored locally in preview only)"
@@ -727,7 +539,7 @@ export default function ClaimReviewPage() {
         >
           <div className="space-y-3">
             {DOCUMENT_CATEGORIES.map((cat) => (
-              <FileUpload
+              <DocumentRow
                 key={cat.key}
                 category={cat.key}
                 label={cat.label}
@@ -740,9 +552,9 @@ export default function ClaimReviewPage() {
               />
             ))}
           </div>
-        </ClaimFormSection>
+        </FormSection>
 
-        {/* Declaration & Submit Bar */}
+        {/* Declaration & Submit */}
         <div className="rounded-2xl border border-line bg-card p-6 shadow-card">
           <label className="flex cursor-pointer items-start gap-3">
             <input

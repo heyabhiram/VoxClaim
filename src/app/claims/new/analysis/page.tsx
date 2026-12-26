@@ -8,17 +8,18 @@ import {
   CarFront,
   CheckCircle2,
   Clock,
+  FileAudio,
   HelpCircle,
   IndianRupee,
   Info,
   MapPin,
+  Quote,
   Wrench,
 } from "lucide-react";
-import { AppShell } from "@/components/layout/AppShell";
-import { useClaims } from "@/components/providers/ClaimsProvider";
-import { ExtractedEntityCard } from "@/components/analysis/ExtractedEntityCard";
-import { TranscriptCard } from "@/components/analysis/TranscriptCard";
-import { StepProgress } from "@/components/ui/StepProgress";
+import { AppShell } from "@/components/AppShell";
+import { useClaims } from "@/components/ClaimsProvider";
+import { AudioPlayer } from "@/components/AudioControls";
+import { ConfidenceIndicator, StepProgress } from "@/components/SharedUI";
 import { MOCK_EXTRACTED_FIELDS, MOCK_TRANSCRIPT } from "@/lib/mock-data";
 import type { ExtractedField } from "@/lib/types";
 
@@ -53,6 +54,9 @@ const CONFIRMATION_INFO = [
 
 export default function AnalysisPage() {
   const { draft, selectedPolicy } = useClaims();
+  const transcript = draft.transcript || MOCK_TRANSCRIPT;
+  const durationSeconds = draft.recording.durationSeconds || 24;
+  const isDemo = draft.recording.isDemoRecording || !draft.recording.objectUrl;
 
   return (
     <AppShell
@@ -88,7 +92,7 @@ export default function AnalysisPage() {
           </Link>
         </div>
 
-        {/* Clear illustrative demo disclaimer */}
+        {/* Illustrative demo disclaimer */}
         <div className="flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50/80 px-4 py-3.5 text-xs leading-relaxed text-amber-950">
           <Info className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
           <p>
@@ -101,14 +105,40 @@ export default function AnalysisPage() {
         </div>
 
         {/* Transcript card */}
-        <TranscriptCard
-          transcript={draft.transcript || MOCK_TRANSCRIPT}
-          audioUrl={draft.recording.objectUrl}
-          durationSeconds={draft.recording.durationSeconds || 24}
-          isDemoRecording={
-            draft.recording.isDemoRecording || !draft.recording.objectUrl
-          }
-        />
+        <div className="rounded-2xl border border-line bg-card p-6 shadow-card">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary-soft text-primary">
+                <FileAudio className="h-4 w-4" />
+              </div>
+              <div>
+                <h2 className="text-sm font-semibold text-navy">
+                  Generated Voice Transcript
+                </h2>
+                <p className="text-xs text-ink-muted">
+                  Illustrative demo transcription
+                </p>
+              </div>
+            </div>
+            <span className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-medium text-amber-800">
+              Mock Demo Data
+            </span>
+          </div>
+
+          <blockquote className="relative mt-5 rounded-xl border border-line bg-canvas px-5 py-4 text-[15px] leading-7 text-ink">
+            <Quote className="mb-1.5 h-4 w-4 text-primary/60" aria-hidden="true" />
+            <p>{transcript}</p>
+          </blockquote>
+
+          <div className="mt-4">
+            <AudioPlayer
+              src={draft.recording.objectUrl}
+              durationSeconds={durationSeconds}
+              isDemoRecording={isDemo}
+              label="Source recording playback"
+            />
+          </div>
+        </div>
 
         {/* Extracted Information grid */}
         <section className="space-y-3.5">
@@ -128,13 +158,37 @@ export default function AnalysisPage() {
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {MOCK_EXTRACTED_FIELDS.map((field) => (
-              <ExtractedEntityCard
-                key={field.key}
-                field={field}
-                icon={FIELD_ICON_MAP[field.key]}
-              />
-            ))}
+            {MOCK_EXTRACTED_FIELDS.map((field) => {
+              const Icon = FIELD_ICON_MAP[field.key];
+              return (
+                <div
+                  key={field.key}
+                  className="flex flex-col justify-between rounded-2xl border border-line bg-card p-5 shadow-card transition hover:border-primary-border hover:shadow-card-hover"
+                >
+                  <div>
+                    <div className="flex items-center gap-2.5">
+                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary-soft text-primary">
+                        <Icon className="h-[18px] w-[18px]" />
+                      </div>
+                      <span className="text-xs font-medium uppercase tracking-[0.06em] text-ink-muted">
+                        {field.label}
+                      </span>
+                    </div>
+                    <p className="mt-3.5 text-lg font-semibold tracking-tight text-navy">
+                      {field.value}
+                    </p>
+                    {field.note && (
+                      <p className="mt-1 text-xs leading-relaxed text-ink-secondary">
+                        {field.note}
+                      </p>
+                    )}
+                  </div>
+                  <div className="mt-4 border-t border-line pt-3">
+                    <ConfidenceIndicator score={field.confidence} level={field.level} />
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </section>
 
@@ -156,7 +210,6 @@ export default function AnalysisPage() {
           </div>
 
           <div className="mt-5 grid gap-5 lg:grid-cols-3">
-            {/* Available */}
             <div className="rounded-xl border border-emerald-200 bg-emerald-50/55 p-4">
               <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.06em] text-emerald-800">
                 <CheckCircle2 className="h-4 w-4 text-emerald-600" />
@@ -172,7 +225,6 @@ export default function AnalysisPage() {
               </ul>
             </div>
 
-            {/* Missing */}
             <div className="rounded-xl border border-red-200 bg-red-50/55 p-4">
               <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.06em] text-red-800">
                 <AlertCircle className="h-4 w-4 text-red-600" />
@@ -188,7 +240,6 @@ export default function AnalysisPage() {
               </ul>
             </div>
 
-            {/* Needs confirmation */}
             <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-4">
               <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.06em] text-amber-800">
                 <HelpCircle className="h-4 w-4 text-amber-600" />

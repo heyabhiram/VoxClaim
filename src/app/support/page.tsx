@@ -10,7 +10,7 @@ import {
   Phone,
   ShieldCheck,
 } from "lucide-react";
-import { AppShell } from "@/components/layout/AppShell";
+import { AppShell } from "@/components/AppShell";
 
 const FAQS = [
   {

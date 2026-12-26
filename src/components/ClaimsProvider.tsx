@@ -35,7 +35,6 @@ interface ClaimsContextValue {
   claims: ClaimRecord[];
   draft: ClaimDraftState;
   selectedPolicy: Policy;
-  hydrated: boolean;
   setSelectedPolicyId: (policyId: string) => void;
   setRecording: (recording: RecordingMetadata) => void;
   clearRecording: () => void;
@@ -62,55 +61,47 @@ interface ClaimsContextValue {
 
 const ClaimsContext = createContext<ClaimsContextValue | null>(null);
 
-function normalizeChoice(
-  value: string,
-  allowed: string[],
-  fallback: string
-): string {
+function normalizeChoice(value: string, allowed: string[], fallback: string) {
   const lower = value.toLowerCase();
-  for (const opt of allowed) {
-    if (lower === opt.toLowerCase() || lower.startsWith(opt.toLowerCase())) {
-      return opt;
-    }
-  }
-  return fallback;
+  const match = allowed.find(
+    (opt) => lower === opt.toLowerCase() || lower.startsWith(opt.toLowerCase())
+  );
+  return match ?? fallback;
+}
+
+/** Strips ephemeral Blob / objectUrl fields before saving draft JSON to localStorage. */
+function stripBinaryAudio(draft: ClaimDraftState): ClaimDraftState {
+  return {
+    ...draft,
+    recording: {
+      ...draft.recording,
+      objectUrl: null,
+      audioBlob: null,
+    },
+  };
 }
 
 export function ClaimsProvider({ children }: { children: ReactNode }) {
   const [claims, setClaims] = useState<ClaimRecord[]>(INITIAL_CLAIMS);
-  const [draft, setDraft] = useState<ClaimDraftState>(() =>
-    createInitialDraft()
-  );
+  const [draft, setDraft] = useState<ClaimDraftState>(() => createInitialDraft());
   const [hydrated, setHydrated] = useState(false);
 
-  // Hydrate persisted state from localStorage safely after mount
+  // Load saved state after mount (prevents SSR hydration mismatch)
   useEffect(() => {
     const id = window.setTimeout(() => {
       try {
         const savedClaims = window.localStorage.getItem(CLAIMS_STORAGE_KEY);
         if (savedClaims) {
           const parsed = JSON.parse(savedClaims) as ClaimRecord[];
-          if (Array.isArray(parsed) && parsed.length > 0) {
-            setClaims(parsed);
-          }
+          if (Array.isArray(parsed) && parsed.length > 0) setClaims(parsed);
         }
         const savedDraft = window.localStorage.getItem(DRAFT_STORAGE_KEY);
         if (savedDraft) {
           const parsed = JSON.parse(savedDraft) as ClaimDraftState;
-          if (parsed && parsed.formData) {
-            // Blob objectUrls do not survive full page reloads
-            setDraft({
-              ...parsed,
-              recording: {
-                ...parsed.recording,
-                objectUrl: null,
-                audioBlob: null,
-              },
-            });
-          }
+          if (parsed?.formData) setDraft(stripBinaryAudio(parsed));
         }
       } catch {
-        // Ignore storage read errors in restricted browsers
+        // Ignore storage errors in restricted browsers
       } finally {
         setHydrated(true);
       }
@@ -118,36 +109,19 @@ export function ClaimsProvider({ children }: { children: ReactNode }) {
     return () => window.clearTimeout(id);
   }, []);
 
-  // Persist claims list
+  // Save claims & draft metadata whenever they change
   useEffect(() => {
     if (!hydrated) return;
     try {
       window.localStorage.setItem(CLAIMS_STORAGE_KEY, JSON.stringify(claims));
-    } catch {
-      // Ignore storage quota errors
-    }
-  }, [claims, hydrated]);
-
-  // Persist draft state (excluding ephemeral blob URL)
-  useEffect(() => {
-    if (!hydrated) return;
-    try {
-      const serializable: ClaimDraftState = {
-        ...draft,
-        recording: {
-          ...draft.recording,
-          objectUrl: null,
-          audioBlob: null,
-        },
-      };
       window.localStorage.setItem(
         DRAFT_STORAGE_KEY,
-        JSON.stringify(serializable)
+        JSON.stringify(stripBinaryAudio(draft))
       );
     } catch {
       // Ignore storage quota errors
     }
-  }, [draft, hydrated]);
+  }, [claims, draft, hydrated]);
 
   const selectedPolicy = useMemo(
     () =>
@@ -203,6 +177,7 @@ export function ClaimsProvider({ children }: { children: ReactNode }) {
           recordedAt: null,
           mimeType: null,
           objectUrl: null,
+          audioBlob: null,
         },
       };
     });
@@ -216,7 +191,11 @@ export function ClaimsProvider({ children }: { children: ReactNode }) {
     ) => {
       setDraft((prev) => {
         let finalValue = mappedValue;
-        if (fieldKey === "injuriesReported" || fieldKey === "isDrivable" || fieldKey === "anotherVehicleInvolved") {
+        if (
+          fieldKey === "injuriesReported" ||
+          fieldKey === "isDrivable" ||
+          fieldKey === "anotherVehicleInvolved"
+        ) {
           finalValue = normalizeChoice(mappedValue, ["Yes", "No", "Unsure"], mappedValue);
         } else if (fieldKey === "policeReportFiled") {
           finalValue = normalizeChoice(mappedValue, ["Yes", "No", "Pending"], mappedValue);
@@ -253,10 +232,7 @@ export function ClaimsProvider({ children }: { children: ReactNode }) {
     ) => {
       setDraft((prev) => ({
         ...prev,
-        formData: {
-          ...prev.formData,
-          [key]: value,
-        },
+        formData: { ...prev.formData, [key]: value },
         fieldProvenance: {
           ...prev.fieldProvenance,
           [key]:
@@ -289,56 +265,62 @@ export function ClaimsProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const setDeclarationAccepted = useCallback((accepted: boolean) => {
-    setDraft((prev) => ({
-      ...prev,
-      declarationAccepted: accepted,
-    }));
+    setDraft((prev) => ({ ...prev, declarationAccepted: accepted }));
   }, []);
 
-  const saveDraftAsClaim = useCallback((): ClaimRecord => {
-    const refId = draft.draftId ?? generateClaimReference();
-    const today = formatTodayDisplay();
-    const completeness = calculateCompleteness(
-      draft.formData,
-      draft.declarationAccepted
-    );
-    const vehicleName =
-      `${draft.formData.vehicleMake} ${draft.formData.vehicleModel}`.trim() ||
-      `${selectedPolicy.vehicleMake} ${selectedPolicy.vehicleModel}`;
+  // Helper to build a ClaimRecord for both Save Draft and Submit
+  const buildClaimRecord = useCallback(
+    (id: string, status: "Draft" | "Submitted"): ClaimRecord => {
+      const today = formatTodayDisplay();
+      const isSubmitted = status === "Submitted";
+      const vehicleName =
+        `${draft.formData.vehicleMake} ${draft.formData.vehicleModel}`.trim() ||
+        `${selectedPolicy.vehicleMake} ${selectedPolicy.vehicleModel}`;
 
-    const record: ClaimRecord = {
-      id: refId,
-      policyNumber: draft.formData.policyNumber || selectedPolicy.policyNumber,
-      vehicle: vehicleName,
-      registrationNumber:
-        draft.formData.registrationNumber || selectedPolicy.registrationNumber,
-      incidentDate: draft.formData.incidentDate || today,
-      incidentTime: draft.formData.incidentTime || "Not specified",
-      location: draft.formData.location || "Not specified",
-      claimType: draft.formData.claimType || "Vehicle Collision",
-      status: "Draft",
-      submittedDate: null,
-      lastUpdated: today,
-      estimatedLoss: draft.formData.estimatedLoss || "Pending",
-      description: draft.formData.incidentDescription || "",
-      damagedParts: draft.formData.damagedParts || "",
-      drivable: (draft.formData.isDrivable as ClaimRecord["drivable"]) || "Unsure",
-      thirdPartyInvolved:
-        (draft.formData.anotherVehicleInvolved as ClaimRecord["thirdPartyInvolved"]) ||
-        "Unsure",
-      thirdPartyDetails: draft.formData.thirdPartyDetails || "",
-      injuries: (draft.formData.injuriesReported as ClaimRecord["injuries"]) || "No",
-      policeReportFiled:
-        (draft.formData.policeReportFiled as ClaimRecord["policeReportFiled"]) ||
-        "No",
-      firNumber: draft.formData.firNumber || "",
-      documents: draft.documents,
-      source: "Voice Assisted",
-      completeness,
-    };
+      return {
+        id,
+        policyNumber: draft.formData.policyNumber || selectedPolicy.policyNumber,
+        vehicle: vehicleName,
+        registrationNumber:
+          draft.formData.registrationNumber || selectedPolicy.registrationNumber,
+        incidentDate: draft.formData.incidentDate || today,
+        incidentTime:
+          draft.formData.incidentTime || (isSubmitted ? "7:00 PM" : "Not specified"),
+        location:
+          draft.formData.location || (isSubmitted ? "MG Road, Kochi" : "Not specified"),
+        claimType: draft.formData.claimType || "Vehicle Collision",
+        status,
+        submittedDate: isSubmitted ? today : null,
+        lastUpdated: today,
+        estimatedLoss:
+          draft.formData.estimatedLoss || (isSubmitted ? "₹25,000" : "Pending"),
+        description: draft.formData.incidentDescription || "",
+        damagedParts: draft.formData.damagedParts || "",
+        drivable:
+          (draft.formData.isDrivable as ClaimRecord["drivable"]) ||
+          (isSubmitted ? "Yes" : "Unsure"),
+        thirdPartyInvolved:
+          (draft.formData.anotherVehicleInvolved as ClaimRecord["thirdPartyInvolved"]) ||
+          (isSubmitted ? "Yes" : "Unsure"),
+        thirdPartyDetails: draft.formData.thirdPartyDetails || "",
+        injuries: (draft.formData.injuriesReported as ClaimRecord["injuries"]) || "No",
+        policeReportFiled:
+          (draft.formData.policeReportFiled as ClaimRecord["policeReportFiled"]) ||
+          "No",
+        firNumber: draft.formData.firNumber || "",
+        documents: draft.documents,
+        source: "Voice Assisted",
+        completeness: isSubmitted
+          ? 100
+          : calculateCompleteness(draft.formData, draft.declarationAccepted),
+      };
+    },
+    [draft, selectedPolicy]
+  );
 
+  const upsertClaim = useCallback((record: ClaimRecord) => {
     setClaims((prev) => {
-      const idx = prev.findIndex((c) => c.id === refId);
+      const idx = prev.findIndex((c) => c.id === record.id);
       if (idx >= 0) {
         const next = [...prev];
         next[idx] = record;
@@ -346,76 +328,35 @@ export function ClaimsProvider({ children }: { children: ReactNode }) {
       }
       return [record, ...prev];
     });
+  }, []);
 
+  const saveDraftAsClaim = useCallback((): ClaimRecord => {
+    const refId = draft.draftId ?? generateClaimReference();
+    const record = buildClaimRecord(refId, "Draft");
+    upsertClaim(record);
     setDraft((prev) => ({
       ...prev,
       draftId: refId,
       lastSavedAt: new Date().toISOString(),
     }));
-
     return record;
-  }, [draft, selectedPolicy]);
+  }, [buildClaimRecord, draft.draftId, upsertClaim]);
 
   const submitDraftClaim = useCallback((): ClaimRecord => {
     const refId =
       draft.draftId && !draft.submittedClaimId
         ? draft.draftId
         : generateClaimReference();
-    const today = formatTodayDisplay();
-    const vehicleName =
-      `${draft.formData.vehicleMake} ${draft.formData.vehicleModel}`.trim() ||
-      `${selectedPolicy.vehicleMake} ${selectedPolicy.vehicleModel}`;
-
-    const record: ClaimRecord = {
-      id: refId,
-      policyNumber: draft.formData.policyNumber || selectedPolicy.policyNumber,
-      vehicle: vehicleName,
-      registrationNumber:
-        draft.formData.registrationNumber || selectedPolicy.registrationNumber,
-      incidentDate: draft.formData.incidentDate || today,
-      incidentTime: draft.formData.incidentTime || "7:00 PM",
-      location: draft.formData.location || "MG Road, Kochi",
-      claimType: draft.formData.claimType || "Vehicle Collision",
-      status: "Submitted",
-      submittedDate: today,
-      lastUpdated: today,
-      estimatedLoss: draft.formData.estimatedLoss || "₹25,000",
-      description: draft.formData.incidentDescription,
-      damagedParts: draft.formData.damagedParts,
-      drivable: (draft.formData.isDrivable as ClaimRecord["drivable"]) || "Yes",
-      thirdPartyInvolved:
-        (draft.formData.anotherVehicleInvolved as ClaimRecord["thirdPartyInvolved"]) ||
-        "Yes",
-      thirdPartyDetails: draft.formData.thirdPartyDetails,
-      injuries: (draft.formData.injuriesReported as ClaimRecord["injuries"]) || "No",
-      policeReportFiled:
-        (draft.formData.policeReportFiled as ClaimRecord["policeReportFiled"]) ||
-        "No",
-      firNumber: draft.formData.firNumber,
-      documents: draft.documents,
-      source: "Voice Assisted",
-      completeness: 100,
-    };
-
-    setClaims((prev) => {
-      const idx = prev.findIndex((c) => c.id === refId);
-      if (idx >= 0) {
-        const next = [...prev];
-        next[idx] = record;
-        return next;
-      }
-      return [record, ...prev];
-    });
-
+    const record = buildClaimRecord(refId, "Submitted");
+    upsertClaim(record);
     setDraft((prev) => ({
       ...prev,
       draftId: refId,
       submittedClaimId: refId,
       lastSavedAt: new Date().toISOString(),
     }));
-
     return record;
-  }, [draft, selectedPolicy]);
+  }, [buildClaimRecord, draft.draftId, draft.submittedClaimId, upsertClaim]);
 
   const resetDraftForNewClaim = useCallback((policyId?: string) => {
     setDraft(createInitialDraft(policyId));
@@ -491,7 +432,6 @@ export function ClaimsProvider({ children }: { children: ReactNode }) {
       claims,
       draft,
       selectedPolicy,
-      hydrated,
       setSelectedPolicyId,
       setRecording,
       clearRecording,
@@ -511,7 +451,6 @@ export function ClaimsProvider({ children }: { children: ReactNode }) {
       claims,
       draft,
       selectedPolicy,
-      hydrated,
       setSelectedPolicyId,
       setRecording,
       clearRecording,
@@ -529,15 +468,11 @@ export function ClaimsProvider({ children }: { children: ReactNode }) {
     ]
   );
 
-  return (
-    <ClaimsContext.Provider value={value}>{children}</ClaimsContext.Provider>
-  );
+  return <ClaimsContext.Provider value={value}>{children}</ClaimsContext.Provider>;
 }
 
 export function useClaims() {
   const ctx = useContext(ClaimsContext);
-  if (!ctx) {
-    throw new Error("useClaims must be used within a ClaimsProvider");
-  }
+  if (!ctx) throw new Error("useClaims must be used within a ClaimsProvider");
   return ctx;
 }
